@@ -54,7 +54,13 @@ const PLAN={
  3:{title:'Tag 3 – Ganzkörper',hint:'Bankdrücken · dritter Trainingstag',ex:[['Bankdrücken','3 Sätze · 5–7 Wdh.',3,80],['Beinpresse','3 Sätze · 8–12 Wdh.',3,''],['Enger Latzug oder Rudern','3 Sätze · 8–12 Wdh.',3,''],['Beinbeuger','3 Sätze · 10–12 Wdh.',3,''],['Schulterdrücken Maschine','2 Sätze · 8–12 Wdh.',2,''],['Hammercurls Kabel','2 Sätze · 10–12 Wdh.',2,''],['Bauchmaschine','2 Sätze · 12–15 Wdh.',2,'']]}
 };
 const KEY='trainingslog-v2';
-let db=loadDB(), sessionId=localStorage.getItem(KEY+'-active')||null, view='workout', monthCursor=new Date(); monthCursor.setDate(1);
+let db=loadDB(), sessionId=null, view='workout', monthCursor=new Date(); monthCursor.setDate(1);
+ // Eine gespeicherte aktive ID darf beim App-Start nur eine offene Einheit fortsetzen.
+ // Abgeschlossene Einheiten werden niemals automatisch als aktuelles Training geladen.
+ const savedActiveId=localStorage.getItem(KEY+'-active');
+ const savedActiveSession=db.sessions.find(x=>x.id===savedActiveId);
+ if(savedActiveSession && !savedActiveSession.completed) sessionId=savedActiveId;
+ else localStorage.removeItem(KEY+'-active');
 function loadDB(){try{const x=JSON.parse(localStorage.getItem(KEY)||'{}');return {sessions:Array.isArray(x.sessions)?x.sessions:[],lastDay:Number(x.lastDay)||0}}catch(e){return {sessions:[],lastDay:0}}}
 function persist(msg='Gespeichert ✓'){try{localStorage.setItem(KEY,JSON.stringify(db));showStatus(msg)}catch(e){showStatus('Speichern nicht möglich – bitte Daten exportieren')}}
 function showStatus(s){const el=document.getElementById('status');el.textContent=s;clearTimeout(showStatus.t);showStatus.t=setTimeout(()=>el.textContent='',2200)}
@@ -69,10 +75,9 @@ function makeSession(date=todayKey(),day=nextDay()){
 }
 function getSession(){
  let s=sessionId?db.sessions.find(x=>x.id===sessionId):null;
+ // Ein explizit aus Historie/Kalender geöffnetes Training darf auch abgeschlossen sein.
+ // Eine nur beim App-Start wiederhergestellte ID wird oben bereits auf offene Einheiten begrenzt.
  if(s)return s;
- // Niemals automatisch eine beliebige alte/unabgeschlossene Einheit laden:
- // eine neue Einheit startet mit leeren Eingabefeldern. Nur die explizit
- // gespeicherte aktive Einheit wird nach einem Neuladen fortgesetzt.
  sessionId=null;localStorage.removeItem(KEY+'-active');
  return makeSession();
 }
@@ -182,7 +187,7 @@ function renderStats(){
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
 document.getElementById('exportBtn').addEventListener('click',()=>{const blob=new Blob([JSON.stringify({format:'trainingslog-v2',exportiert:new Date().toISOString(),data:db},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='trainingslog-sicherung.json';a.click();URL.revokeObjectURL(url);showStatus('Sicherung exportiert')});
 document.getElementById('importBtn').addEventListener('click',()=>document.getElementById('importFile').click());
-document.getElementById('importFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text()),d=x.data||x;if(!Array.isArray(d.sessions))throw new Error('Ungültiges Format');if(!confirm('Vorhandene Trainingsdaten durch den Import ersetzen?'))return;db={sessions:d.sessions,lastDay:Number(d.lastDay)||0};sessionId=null;persist();setView(view);showStatus('Daten importiert ✓')}catch(err){alert('Import fehlgeschlagen: '+err.message)}e.target.value=''});
+document.getElementById('importFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text()),d=x.data||x;if(!Array.isArray(d.sessions))throw new Error('Ungültiges Format');if(!confirm('Vorhandene Trainingsdaten durch den Import ersetzen?'))return;db={sessions:d.sessions,lastDay:Number(d.lastDay)||0};sessionId=null;localStorage.removeItem(KEY+'-active');persist();setView(view);showStatus('Daten importiert ✓')}catch(err){alert('Import fehlgeschlagen: '+err.message)}e.target.value=''});
 // Ältere v1-Einträge werden nicht mit erfundenen Daten in datierte Trainingseinheiten umgewandelt.
 if(!localStorage.getItem(KEY)&&localStorage.getItem('trainingslog-v1'))showStatus('Ältere Trainingsdaten gefunden. Bitte aus der alten App exportieren und hier importieren.');
 renderWorkout();
