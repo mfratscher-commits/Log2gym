@@ -30,6 +30,9 @@ main{max-width:760px;margin:auto}.top{padding:20px 2px 14px}h1{font-size:27px;ma
 .datecell{cursor:pointer}
 .datecell:focus{outline:2px solid var(--accent)}
 
+
+.backfill-cal{margin:12px 0}.backfill-cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.backfill-cal-head button{border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:7px 12px;font-size:18px}.backfill-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.backfill-grid .weekday{font-size:11px;color:var(--muted);text-align:center;padding:4px 0}.backfill-day{border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);min-height:37px;font:inherit;font-size:13px}.backfill-day:disabled{opacity:.25}.backfill-day.selected{background:var(--accent);color:#101827;border-color:var(--accent);font-weight:700}.selected-date{font-size:13px;color:var(--muted);margin:8px 0}
+
 </style>
 </head>
 <body><main>
@@ -126,14 +129,29 @@ function renderCalendar(){
  }
  const monthSessions=db.sessions.filter(s=>s.date.slice(0,7)===`${y}-${String(m+1).padStart(2,'0')}`).sort((a,b)=>b.date.localeCompare(a.date));
  root.innerHTML=`<div class="card"><div class="calendar-head"><button id="prevMonth">‹</button><strong>${first.toLocaleDateString('de-DE',{month:'long',year:'numeric'})}</strong><button id="nextMonth">›</button></div><div class="calendar"><div class="weekday">Mo</div><div class="weekday">Di</div><div class="weekday">Mi</div><div class="weekday">Do</div><div class="weekday">Fr</div><div class="weekday">Sa</div><div class="weekday">So</div>${cells}</div><p class="small">Grün markiert: Trainingseinheit mit Einträgen oder abgeschlossen. Tippe auf einen Kalendertag, um ein Training nachzutragen.</p></div>
- <div class="card"><strong>Training nachtragen</strong><div class="formrow"><label>Datum<input type="date" id="backDate" value="${todayKey()}" max="${todayKey()}"></label><label>Trainingstag<select id="backDay"><option value="1">Tag 1</option><option value="2">Tag 2</option><option value="3">Tag 3</option></select></label></div><button class="inline-btn primary" id="createBackfill">Training für dieses Datum anlegen</button></div>
+ <div class="card"><strong>Training nachtragen</strong><div class="backfill-cal"><div class="backfill-cal-head"><button type="button" id="backPrevMonth" aria-label="Vorheriger Monat">‹</button><strong id="backMonthLabel"></strong><button type="button" id="backNextMonth" aria-label="Nächster Monat">›</button></div><div class="backfill-grid" id="backfillGrid"></div><div class="selected-date" id="selectedBackDate"></div></div><div class="formrow"><label>Trainingstag<select id="backDay"><option value="1">Tag 1</option><option value="2">Tag 2</option><option value="3">Tag 3</option></select></label></div><button class="inline-btn primary" id="createBackfill">Training für ausgewähltes Datum anlegen</button></div>
  <div class="card"><strong>Trainingshistorie</strong>${renderRecentSessions(monthSessions)}</div>`;
  document.getElementById('prevMonth').onclick=()=>{monthCursor.setMonth(monthCursor.getMonth()-1);renderCalendar()};
  document.getElementById('nextMonth').onclick=()=>{monthCursor.setMonth(monthCursor.getMonth()+1);renderCalendar()};
- root.querySelectorAll('[data-date]').forEach(b=>b.addEventListener('click',()=>{document.getElementById('backDate').value=b.dataset.date;document.getElementById('backDate').scrollIntoView({behavior:'smooth',block:'center'})}));
+ let backfillDate=todayKey(),backfillMonth=new Date(backfillDate+'T12:00:00');backfillMonth.setDate(1);
+ function drawBackfillCalendar(){
+  const yy=backfillMonth.getFullYear(),mm=backfillMonth.getMonth(),firstDay=new Date(yy,mm,1),offset=(firstDay.getDay()+6)%7,total=new Date(yy,mm+1,0).getDate();
+  document.getElementById('backMonthLabel').textContent=firstDay.toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+  let grid=['Mo','Di','Mi','Do','Fr','Sa','So'].map(x=>`<div class="weekday">${x}</div>`).join('');
+  for(let i=0;i<offset;i++)grid+='<span></span>';
+  for(let d=1;d<=total;d++){const key=`${yy}-${String(mm+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,future=key>todayKey();grid+=`<button type="button" class="backfill-day ${key===backfillDate?'selected':''}" data-backdate="${key}" ${future?'disabled':''}>${d}</button>`}
+  document.getElementById('backfillGrid').innerHTML=grid;
+  document.getElementById('selectedBackDate').textContent='Ausgewähltes Datum: '+prettyDate(backfillDate);
+  document.getElementById('backfillGrid').querySelectorAll('[data-backdate]').forEach(b=>b.onclick=()=>{backfillDate=b.dataset.backdate;drawBackfillCalendar()});
+  document.getElementById('backNextMonth').disabled=(yy===new Date().getFullYear()&&mm===new Date().getMonth());
+ }
+ document.getElementById('backPrevMonth').onclick=()=>{backfillMonth.setMonth(backfillMonth.getMonth()-1);drawBackfillCalendar()};
+ document.getElementById('backNextMonth').onclick=()=>{if(backfillMonth<new Date(new Date().getFullYear(),new Date().getMonth(),1))backfillMonth.setMonth(backfillMonth.getMonth()+1);drawBackfillCalendar()};
+ drawBackfillCalendar();
+ root.querySelectorAll('[data-date]').forEach(b=>b.addEventListener('click',()=>{backfillDate=b.dataset.date;backfillMonth=new Date(backfillDate+'T12:00:00');backfillMonth.setDate(1);drawBackfillCalendar();document.getElementById('createBackfill').scrollIntoView({behavior:'smooth',block:'center'})}));
  bindHistory();
  document.getElementById('createBackfill').onclick=()=>{
-  const date=document.getElementById('backDate').value,day=Number(document.getElementById('backDay').value);
+  const date=backfillDate,day=Number(document.getElementById('backDay').value);
   if(!date){alert('Bitte ein Datum auswählen.');return}
   if(date>todayKey()){alert('Ein Nachtrag muss in der Vergangenheit oder heute liegen.');return}
   const existing=db.sessions.find(x=>x.date===date&&x.day===day);
